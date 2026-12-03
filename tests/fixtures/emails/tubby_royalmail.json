@@ -1,16 +1,20 @@
 [
   {
-    "uid": 1,
-    "sender": "info@tubbytoms.com",
+    "uid": "1",
+    "sender_name": "Tubby Toms",
+    "sender_email": "info@tubbytoms.com",
     "subject": "Order #12345 received",
-    "body": "Thanks for your order",
+    "body_text": "Thanks for your order",
+    "body_html": "",
     "days_ago": 3
   },
   {
-    "uid": 2,
-    "sender": "no-reply@royalmail.com",
+    "uid": "2",
+    "sender_name": "Royal Mail",
+    "sender_email": "no-reply@royalmail.com",
     "subject": "Your Royal Mail parcel from Tubby Toms Ltd. is on its way",
-    "body": "Tracking AB123456789GB",
+    "body_text": "Tracking AB123456789GB",
+    "body_html": "",
     "days_ago": 1
   }
 ]

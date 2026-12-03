@@ -15,16 +15,16 @@ from custom_components.email_parcel_tracking.const import (
 )
 
 AMAZON_EMAIL = {
-    "uid": 1,
-    "sender": "shipment-tracking@amazon.co.uk",
+    "uid": "1",
+    "sender_email": "shipment-tracking@amazon.co.uk",
     "subject": "Dispatched: Your order",
-    "date": "Fri, 04 Jul 2026 09:00:00 +0100",
-    "body": "Order 123-4567890-1234567 is on its way",
+    "date": "2026-07-04T09:00:00+01:00",
+    "body_text": "Order 123-4567890-1234567 is on its way",
 }
 
 
 def _register_email_service(hass: HomeAssistant, emails: list[dict[str, Any]]) -> None:
-    """Register a stand-in for email_imap.query_emails returning ``emails``."""
+    """Register a stand-in for email_ha.query_emails returning ``emails``."""
 
     async def _handler(call: ServiceCall) -> dict[str, Any]:
         return {"emails": emails}
@@ -68,7 +68,7 @@ async def test_setup_entry_loaded_creates_entities(
 
 
 async def test_setup_retries_without_email_ha(hass: HomeAssistant) -> None:
-    """Absent the email_imap service, setup goes to retry (ConfigEntryNotReady)."""
+    """Absent the email_ha service, setup goes to retry (ConfigEntryNotReady)."""
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
     entry.add_to_hass(hass)
 

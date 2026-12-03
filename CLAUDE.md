@@ -1,7 +1,7 @@
 # Email Parcel Tracking — project instructions
 
 HACS custom integration. Tracks parcels by scanning e-mail via the **Email HA**
-integration (`email_imap` domain) — it holds no IMAP credentials of its own.
+integration (`email_ha` domain) — it holds no IMAP credentials of its own.
 
 ## AI sessions
 Before writing or modifying integration code (config flow, platforms, manifest,
@@ -14,8 +14,10 @@ Run `git config core.hooksPath .githooks` once in every clone.
 ## Architecture
 
 - **Push, not polling.** The coordinator (`coordinator.py`) subscribes to
-  `email_imap_new_email` and updates per e-mail; `_async_update_data` runs the
-  one-off startup scan via `email_imap.query_emails`. No `update_interval`.
+  `email_ha_new_email`; each event scans for parcel e-mails since the folder's
+  last good scan, because Email HA announces only the newest. `_async_update_data`
+  runs the one-off startup scan. Both use `email_ha.query_emails`. No
+  `update_interval`.
 - **`api.py` and `linking.py` are pure** — stdlib, `const` and `models` only, no
   HA imports — so parsing and retailer→courier linking are unit-testable. Keep
   classification, parsing and linking logic there.

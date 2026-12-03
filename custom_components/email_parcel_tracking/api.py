@@ -7,10 +7,11 @@ unit-testable without a running Home Assistant instance.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from email.utils import parseaddr, parsedate_to_datetime
+from email.utils import parseaddr
+from html.parser import HTMLParser
 import logging
 import re
-from typing import Any
+from typing import Any, override
 
 from .const import RETAILERS, SENDER_RULES, STATUS_OUT_FOR_DELIVERY
 from .models import Shipment
@@ -62,6 +63,9 @@ _GENERIC_TRACKING_RE = re.compile(
     r"((?=[A-Z0-9]*\d)[A-Z0-9]{8,24})",
     re.IGNORECASE,
 )
+# A tag, doctype or comment; not a plain-text "<https://…>" link.
+_HTML_START_RE = re.compile(r"\s*<(?:!|[a-z][a-z0-9]*[\s/>])", re.IGNORECASE)
+_HIDDEN_TAGS = frozenset({"script", "style", "title"})
 _DATE_RE = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(\d{4}))?")
 
 _MONTHS = {
@@ -137,18 +141,18 @@ def parse_email(email: Mapping[str, Any], ref: date) -> ParsedEmail | None:
     """Turn one ``query_emails`` result into a ParsedEmail, or ``None``."""
     # ``ref`` is the current date (from HA's clock): it resolves relative dates
     # and stands in when the e-mail carries no parseable date.
-    result = classify(email.get("sender"), email.get("subject"))
+    result = classify(email.get("sender_email"), email.get("subject"))
     if result is None:
         return None
     label, status = result
 
     subject = email.get("subject") or ""
-    body = email.get("body") or email.get("preview") or ""
+    body, html = _bodies(email)
     haystack = f"{subject}\n{body}"
 
     is_retailer = label in RETAILERS
     order_number = _find_order_number(label, haystack)
-    tracking_number = _find_tracking(label, haystack, body)
+    tracking_number = _find_tracking(label, haystack, body, html)
 
     if order_number is None and tracking_number is None:
         # Known parcel sender but no extractable id — surface it so a carrier
@@ -173,6 +177,50 @@ def parse_email(email: Mapping[str, Any], ref: date) -> ParsedEmail | None:
     )
     retailer_name = _retailer_mention(label, subject)
     return ParsedEmail(shipment=shipment, retailer_name=retailer_name)
+
+
+class _VisibleText(HTMLParser):
+    """Collect the text a reader would see in an HTML e-mail."""
+
+    def __init__(self) -> None:
+        """Start with no text, outside any hidden element."""
+        super().__init__()
+        self._chunks: list[str] = []
+        self._hidden = 0
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _HIDDEN_TAGS:
+            self._hidden += 1
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HIDDEN_TAGS and self._hidden:
+            self._hidden -= 1
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self._chunks.append(data)
+
+    def text(self) -> str:
+        """Return the collected text with its whitespace collapsed."""
+        return " ".join(" ".join(self._chunks).split())
+
+
+def _bodies(email: Mapping[str, Any]) -> tuple[str, str]:
+    """Return the e-mail's readable text and its raw HTML, either may be empty."""
+    text = email.get("body_text") or ""
+    html = email.get("body_html") or ""
+    # Email HA 1.2.6 returns a single-part HTML e-mail's markup as body_text.
+    if not html and _HTML_START_RE.match(text):
+        text, html = "", text
+    if not text and html:
+        parser = _VisibleText()
+        parser.feed(html)
+        parser.close()
+        text = parser.text()
+    return text, html
 
 
 def _find_order_number(label: str, haystack: str) -> str | None:
@@ -205,11 +253,12 @@ def _infer_shipper(label: str, body: str) -> str | None:
     return "DX" if match.group(0).lower().startswith("smart") else "Royal Mail"
 
 
-def _find_tracking(label: str, haystack: str, body: str) -> str | None:
+def _find_tracking(label: str, haystack: str, body: str, html: str) -> str | None:
     """Find a tracking number using the courier pattern, else the generic one."""
     pattern = _TRACKING_PATTERNS.get(label)
     if pattern is not None:
-        match = pattern.search(haystack)
+        # The raw HTML comes second, for an id that is only in a link's address.
+        match = pattern.search(haystack) or pattern.search(html)
         if match:
             return match.group(0)
     generic = _GENERIC_TRACKING_RE.search(body)
@@ -217,13 +266,13 @@ def _find_tracking(label: str, haystack: str, body: str) -> str | None:
 
 
 def _email_date(raw: str | None, ref: date) -> datetime:
-    """Parse the e-mail Date header as tz-aware; fall back to ``ref`` (UTC)."""
+    """Parse Email HA's ISO date as tz-aware; fall back to ``ref`` (UTC)."""
     fallback = datetime.combine(ref, datetime.min.time(), tzinfo=UTC)
     if not raw:
         return fallback
     try:
-        parsed = parsedate_to_datetime(raw)
-    except TypeError, ValueError:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
         return fallback
     # Keep the offset rather than dropping it — a naive strip mis-dates
     # near-midnight e-mails and breaks aware/naive comparisons downstream.

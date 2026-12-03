@@ -73,7 +73,7 @@
   },
   "issues": {
     "email_ha_missing": {
-      "description": "Email Parcel Tracking scans e-mail through the Email HA integration (email_imap), which is not currently available. Install and set up Email HA, then reload Email Parcel Tracking.",
+      "description": "Email Parcel Tracking scans e-mail through the Email HA integration (email_ha), which is not currently available. Install and set up Email HA, then reload Email Parcel Tracking.",
       "title": "Email HA integration required"
     }
   },

@@ -13,16 +13,16 @@ from custom_components.email_parcel_tracking.const import (
 
 # Royal Mail, out for delivery today, with a tracking number.
 RM_OUT_FOR_DELIVERY = {
-    "uid": 2,
-    "sender": "no-reply@royalmail.com",
+    "uid": "2",
+    "sender_email": "no-reply@royalmail.com",
     "subject": "Your parcel is due to be delivered today",
-    "date": "Fri, 04 Jul 2026 08:00:00 +0100",
-    "body": "Tracking AB123456789GB",
+    "date": "2026-07-04T08:00:00+01:00",
+    "body_text": "Tracking AB123456789GB",
 }
 
 
 def register_email_service(hass: HomeAssistant, emails: list[dict[str, Any]]) -> None:
-    """Register a stand-in for email_imap.query_emails returning ``emails``."""
+    """Register a stand-in for email_ha.query_emails returning ``emails``."""
 
     async def _handler(call: ServiceCall) -> dict[str, Any]:
         return {"emails": emails}

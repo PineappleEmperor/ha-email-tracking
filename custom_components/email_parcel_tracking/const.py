@@ -6,8 +6,8 @@ from typing import Final
 DOMAIN: Final = "email_parcel_tracking"
 
 # The integration we source e-mails from (email-ha).
-EMAIL_DOMAIN: Final = "email_imap"
-EVENT_NEW_EMAIL: Final = "email_imap_new_email"
+EMAIL_DOMAIN: Final = "email_ha"
+EVENT_NEW_EMAIL: Final = "email_ha_new_email"
 SERVICE_QUERY_EMAILS: Final = "query_emails"
 
 # Config / options keys

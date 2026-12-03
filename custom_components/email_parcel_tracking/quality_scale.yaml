@@ -3,7 +3,7 @@ rules:
   action-setup: done
   appropriate-polling:
     status: exempt
-    comment: Push model — driven by email_imap_new_email events, no polling.
+    comment: Push model — driven by email_ha_new_email events, no polling.
   brands: done
   common-modules: done
   config-flow-test-coverage: done
