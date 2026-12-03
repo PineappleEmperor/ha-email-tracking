@@ -5,7 +5,7 @@
 # how it must be written and how it tracks the Python floor the CI declares, is
 # "Step 4: Keep the harness pin and the Python floor in lockstep" in the
 # ha-integration skill's reference/testing.md.
-pytest-homeassistant==2026.11.1
+pytest-homeassistant==2026.11.3
 
 
 # Add integration-specific test deps below (e.g. a fake transport, respx,
