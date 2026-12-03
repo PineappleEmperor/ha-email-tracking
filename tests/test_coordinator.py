@@ -19,7 +19,13 @@ AMAZON_ORDER = "123-4567890-1234567"
 
 
 def _email(sender: str, subject: str, body: str, date: str) -> dict[str, Any]:
-    return {"uid": 1, "sender": sender, "subject": subject, "body": body, "date": date}
+    return {
+        "uid": "1",
+        "sender_email": sender,
+        "subject": subject,
+        "body_text": body,
+        "date": date,
+    }
 
 
 def _amazon(subject: str, date: str) -> dict[str, Any]:
@@ -29,14 +35,11 @@ def _amazon(subject: str, date: str) -> dict[str, Any]:
 
 
 def register(hass: HomeAssistant) -> dict[str, Any]:
-    """Register a query_emails stand-in that branches on the search criteria."""
-    state: dict[str, Any] = {"startup": [], "by_uid": {}}
+    """Register a query_emails stand-in returning what the inbox holds."""
+    state: dict[str, Any] = {"inbox": []}
 
     async def _handler(call: ServiceCall) -> dict[str, Any]:
-        criteria = call.data.get("search_criteria", "")
-        if criteria.startswith("UID"):
-            return {"emails": state["by_uid"].get(criteria.split()[1], [])}
-        return {"emails": state["startup"]}
+        return {"emails": state["inbox"]}
 
     hass.services.async_register(
         EMAIL_DOMAIN,
@@ -66,16 +69,14 @@ def _summary_state(hass: HomeAssistant, entry: MockConfigEntry) -> str:
 
 
 async def test_push_event_ingests_parcel(hass: HomeAssistant) -> None:
-    """A new-email event fetches the UID and creates a parcel."""
+    """A new-email event scans the inbox and creates a parcel."""
     state = register(hass)
-    state["by_uid"]["5"] = [
-        _amazon("Dispatched: order", "Fri, 04 Jul 2026 09:00:00 +0100")
-    ]
     entry = await _setup(hass)
     coord = entry.runtime_data
     assert _summary_state(hass, entry) == "0"
 
-    hass.bus.async_fire(EVENT_NEW_EMAIL, {"uid": 5, "config_entry_id": None})
+    state["inbox"] = [_amazon("Dispatched: order", "2026-07-04T09:00:00+01:00")]
+    hass.bus.async_fire(EVENT_NEW_EMAIL, {"uid": "5", "folder": "INBOX"})
     await hass.async_block_till_done()
 
     assert _summary_state(hass, entry) == "1"
@@ -88,12 +89,12 @@ async def test_prune_drops_old_delivered(hass: HomeAssistant) -> None:
     """A delivered parcel older than the retention window is pruned."""
     state = register(hass)
     old = dt_util.now() - timedelta(days=10)
-    state["startup"] = [
+    state["inbox"] = [
         _email(
             "order-update@amazon.co.uk",
             "Delivered: order",
             "Order 111-2222222-3333333",
-            old.strftime("%a, %d %b %Y %H:%M:%S %z"),
+            old.isoformat(),
         )
     ]
     entry = await _setup(hass)
@@ -105,7 +106,7 @@ async def test_prune_drops_old_delivered(hass: HomeAssistant) -> None:
 async def test_persistence_survives_reload(hass: HomeAssistant) -> None:
     """A tracked parcel is restored from the Store after a reload."""
     state = register(hass)
-    state["startup"] = [_amazon("Dispatched: order", "Fri, 04 Jul 2026 09:00:00 +0100")]
+    state["inbox"] = [_amazon("Dispatched: order", "2026-07-04T09:00:00+01:00")]
     entry = await _setup(hass)
     assert _summary_state(hass, entry) == "1"
 
@@ -113,7 +114,7 @@ async def test_persistence_survives_reload(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
     # Inbox now empty — the parcel must come back from storage, not the scan.
-    state["startup"] = []
+    state["inbox"] = []
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
@@ -127,14 +128,14 @@ async def test_persistence_survives_reload(hass: HomeAssistant) -> None:
 async def test_merge_dedupes_same_order(hass: HomeAssistant) -> None:
     """Two e-mails for one order yield a single, advanced parcel."""
     state = register(hass)
-    state["startup"] = [
+    state["inbox"] = [
         _email(
             "auto-confirm@amazon.co.uk",
             "Ordered: order",
             f"Order {AMAZON_ORDER}",
-            "Wed, 02 Jul 2026 09:00:00 +0100",
+            "2026-07-02T09:00:00+01:00",
         ),
-        _amazon("Dispatched: order", "Fri, 04 Jul 2026 09:00:00 +0100"),
+        _amazon("Dispatched: order", "2026-07-04T09:00:00+01:00"),
     ]
     entry = await _setup(hass)
     coord = entry.runtime_data
@@ -148,20 +149,20 @@ async def test_merge_dedupes_same_order(hass: HomeAssistant) -> None:
 async def test_ingest_links_confirmation_and_courier(hass: HomeAssistant) -> None:
     """A Tubby Toms confirmation then a Royal Mail dispatch → one parcel."""
     state = register(hass)
-    state["startup"] = [
+    state["inbox"] = [
         {
             "uid": 1,
-            "sender": "info@tubbytoms.com",
+            "sender_email": "info@tubbytoms.com",
             "subject": "Order #12345 received",
-            "body": "thanks",
-            "date": "Wed, 01 Jul 2026 09:00:00 +0100",
+            "body_text": "thanks",
+            "date": "2026-07-01T09:00:00+01:00",
         },
         {
             "uid": 2,
-            "sender": "no-reply@royalmail.com",
+            "sender_email": "no-reply@royalmail.com",
             "subject": "Your Royal Mail parcel from Tubby Toms Ltd. is on its way",
-            "body": "Tracking AB123456789GB",
-            "date": "Fri, 03 Jul 2026 09:00:00 +0100",
+            "body_text": "Tracking AB123456789GB",
+            "date": "2026-07-03T09:00:00+01:00",
         },
     ]
     entry = await _setup(hass)
@@ -177,20 +178,20 @@ async def test_ingest_links_confirmation_and_courier(hass: HomeAssistant) -> Non
 async def test_ingest_links_regardless_of_batch_order(hass: HomeAssistant) -> None:
     """Same pair with the courier e-mail listed first still yields one parcel."""
     state = register(hass)
-    state["startup"] = [
+    state["inbox"] = [
         {
             "uid": 2,
-            "sender": "no-reply@royalmail.com",
+            "sender_email": "no-reply@royalmail.com",
             "subject": "Your Royal Mail parcel from Tubby Toms Ltd. is on its way",
-            "body": "Tracking AB123456789GB",
-            "date": "Fri, 03 Jul 2026 09:00:00 +0100",
+            "body_text": "Tracking AB123456789GB",
+            "date": "2026-07-03T09:00:00+01:00",
         },
         {
             "uid": 1,
-            "sender": "info@tubbytoms.com",
+            "sender_email": "info@tubbytoms.com",
             "subject": "Order #12345 received",
-            "body": "thanks",
-            "date": "Wed, 01 Jul 2026 09:00:00 +0100",
+            "body_text": "thanks",
+            "date": "2026-07-01T09:00:00+01:00",
         },
     ]
     entry = await _setup(hass)
@@ -205,18 +206,18 @@ async def test_ingest_links_regardless_of_batch_order(hass: HomeAssistant) -> No
 async def test_multi_shipment_order_yields_two_parcels(hass: HomeAssistant) -> None:
     """One Amazon order split into two shipments stays two parcels."""
     state = register(hass)
-    state["startup"] = [
+    state["inbox"] = [
         _email(
             "shipment-tracking@amazon.co.uk",
             "Dispatched: order",
             f"Order {AMAZON_ORDER} tracking number TRACKAAA11111",
-            "Fri, 03 Jul 2026 09:00:00 +0100",
+            "2026-07-03T09:00:00+01:00",
         ),
         _email(
             "shipment-tracking@amazon.co.uk",
             "Dispatched: order",
             f"Order {AMAZON_ORDER} tracking number TRACKBBB22222",
-            "Fri, 04 Jul 2026 09:00:00 +0100",
+            "2026-07-04T09:00:00+01:00",
         ),
     ]
     entry = await _setup(hass)

@@ -1,6 +1,5 @@
 """Data coordinator for the Email Parcel Tracking integration."""
 
-from collections.abc import Mapping
 from datetime import datetime, timedelta
 import logging
 from typing import Any, cast, override
@@ -46,9 +45,9 @@ _ISSUE_EMAIL_HA_MISSING = "email_ha_missing"
 type ParcelTrackingConfigEntry = ConfigEntry[ParcelTrackingCoordinator]
 
 
-# Push model: subscribes to ``email_imap_new_email`` and updates on each new
+# Push model: subscribes to ``email_ha_new_email`` and updates on each new
 # e-mail. ``_async_update_data`` runs the one-off startup inbox scan via the
-# ``email_imap.query_emails`` service.
+# ``email_ha.query_emails`` service.
 class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
     """Aggregate parcel e-mails into a set of tracked shipments."""
 
@@ -67,6 +66,7 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
             hass, STORAGE_VERSION, STORAGE_KEY
         )
         self._shipments: dict[str, Shipment] = {}
+        self._last_scan: dict[str, datetime] = {}
 
     @property
     def folder(self) -> str:
@@ -118,16 +118,14 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
                 translation_domain=DOMAIN, translation_key="email_ha_unavailable"
             )
         ir.async_delete_issue(self.hass, DOMAIN, _ISSUE_EMAIL_HA_MISSING)
-        emails = await self._query(self._startup_criteria())
-        self._ingest(emails)
+        self._ingest(await self._scan(self.folder, self._lookback_start()))
         self._prune()
         await self._persist()
         return dict(self._shipments)
 
     async def async_rescan(self) -> None:
         """Re-scan the inbox on demand and push the result."""
-        emails = await self._query(self._startup_criteria())
-        self._ingest(emails)
+        self._ingest(await self._scan(self.folder, self._lookback_start()))
         self._prune()
         await self._persist()
         self.async_set_updated_data(dict(self._shipments))
@@ -135,36 +133,45 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
     @callback
     def _handle_new_email(self, event: Event) -> None:
         """React to a pushed new-email event from email-ha."""
-        self.hass.async_create_task(self._ingest_uid(event.data))
+        self.hass.async_create_task(
+            self._ingest_recent(event.data.get("folder") or self.folder)
+        )
 
-    async def _ingest_uid(self, data: Mapping[str, Any]) -> None:
-        """Fetch the full body for one pushed e-mail and ingest it."""
-        uid = data.get("uid")
-        if uid is None:
-            return
+    async def _ingest_recent(self, folder: str) -> None:
+        """Ingest the parcel e-mails that arrived since the folder's last scan."""
+        # Email HA announces only the newest e-mail, so one event can stand for
+        # several. SINCE compares whole days in the server's timezone, hence the
+        # day of overlap; ingesting an e-mail twice merges it into its parcel.
+        last_scan = self._last_scan.get(folder)
+        since = last_scan - timedelta(days=1) if last_scan else self._lookback_start()
         try:
-            emails = await self._query(f"UID {uid}")
+            emails = await self._scan(folder, since)
         except UpdateFailed as err:
-            # A pushed event fires once — a dropped fetch loses this parcel
-            # until the next rescan, so surface it rather than hiding at debug.
-            _LOGGER.warning("Could not fetch pushed e-mail %s: %s", uid, err)
+            # The next event's scan starts from the last good one and catches up.
+            _LOGGER.warning("Could not fetch new e-mails from %s: %s", folder, err)
             return
         if self._ingest(emails):
             self._prune()
             await self._persist()
             self.async_set_updated_data(dict(self._shipments))
 
-    def _startup_criteria(self) -> str:
-        """IMAP criteria: any known sender within the lookback window."""
-        since = (dt_util.now() - timedelta(days=self.lookback_days)).strftime(
-            "%d-%b-%Y"
-        )
-        return f"SINCE {since} {_or_from(KNOWN_SENDERS)}"
+    def _lookback_start(self) -> datetime:
+        """Return the start of the configured lookback window."""
+        return dt_util.now() - timedelta(days=self.lookback_days)
 
-    async def _query(self, criteria: str) -> list[dict[str, Any]]:
-        """Call ``email_imap.query_emails`` and return the e-mail list."""
+    async def _scan(self, folder: str, since: datetime) -> list[dict[str, Any]]:
+        """Fetch the folder's e-mails from known senders since a day."""
+        started = dt_util.now()
+        emails = await self._query(
+            folder, f"SINCE {since.strftime('%d-%b-%Y')} {_or_from(KNOWN_SENDERS)}"
+        )
+        self._last_scan[folder] = started
+        return emails
+
+    async def _query(self, folder: str, criteria: str) -> list[dict[str, Any]]:
+        """Call ``email_ha.query_emails`` and return the e-mail list."""
         payload: dict[str, Any] = {
-            "folder": self.folder,
+            "folder": folder,
             "search_criteria": criteria,
             "max_results": _MAX_RESULTS,
             "include_full_body": True,

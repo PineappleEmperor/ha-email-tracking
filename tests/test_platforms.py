@@ -19,36 +19,33 @@ from .helpers import RM_OUT_FOR_DELIVERY, setup_entry
 
 TUBBY_CONFIRM = {
     "uid": 1,
-    "sender": "info@tubbytoms.com",
+    "sender_email": "info@tubbytoms.com",
     "subject": "Order #12345 received",
-    "body": "thanks",
-    "date": "Wed, 01 Jul 2026 09:00:00 +0100",
+    "body_text": "thanks",
+    "date": "2026-07-01T09:00:00+01:00",
 }
 RM_DISPATCH_LINKED = {
     "uid": 2,
-    "sender": "no-reply@royalmail.com",
+    "sender_email": "no-reply@royalmail.com",
     "subject": "Your Royal Mail parcel from Tubby Toms Ltd. is on its way",
-    "body": "Tracking AB123456789GB. Arriving tomorrow.",
-    "date": "Fri, 03 Jul 2026 09:00:00 +0100",
+    "body_text": "Tracking AB123456789GB. Arriving tomorrow.",
+    "date": "2026-07-03T09:00:00+01:00",
 }
 DPD_OFD_EMAIL = {
     "uid": 5,
-    "sender": "yourdelivery@dpd.co.uk",
+    "sender_email": "yourdelivery@dpd.co.uk",
     "subject": "Your parcel will be delivered today between 10am and 12pm",
-    "body": "Tracking 1234 5678 901 234",
-    "date": "Fri, 04 Jul 2026 08:00:00 +0100",
+    "body_text": "Tracking 1234 5678 901 234",
+    "date": "2026-07-04T08:00:00+01:00",
 }
 
 
 def register(hass: HomeAssistant) -> dict[str, Any]:
-    """Register a query_emails stand-in that branches on the search criteria."""
-    state: dict[str, Any] = {"startup": [], "by_uid": {}}
+    """Register a query_emails stand-in returning what the inbox holds."""
+    state: dict[str, Any] = {"inbox": []}
 
     async def _handler(call: ServiceCall) -> dict[str, Any]:
-        criteria = call.data.get("search_criteria", "")
-        if criteria.startswith("UID"):
-            return {"emails": state["by_uid"].get(criteria.split()[1], [])}
-        return {"emails": state["startup"]}
+        return {"emails": state["inbox"]}
 
     hass.services.async_register(
         EMAIL_DOMAIN,
@@ -74,10 +71,10 @@ def _rm_out_for_delivery_today() -> dict[str, Any]:
     now = dt_util.now()
     return {
         "uid": 2,
-        "sender": "no-reply@royalmail.com",
+        "sender_email": "no-reply@royalmail.com",
         "subject": "Your parcel is due to be delivered today",
-        "body": "Tracking AB123456789GB",
-        "date": now.strftime("%a, %d %b %Y %H:%M:%S %z"),
+        "body_text": "Tracking AB123456789GB",
+        "date": now.isoformat(),
     }
 
 
@@ -128,7 +125,7 @@ async def test_handler_sensor_next_eta_and_grouping(
 ) -> None:
     """A Tubby Toms confirmation + Royal Mail dispatch link under Royal Mail."""
     state = register(hass)
-    state["startup"] = [TUBBY_CONFIRM, RM_DISPATCH_LINKED]
+    state["inbox"] = [TUBBY_CONFIRM, RM_DISPATCH_LINKED]
     entry = await _setup(hass)
     rm = entity_registry.async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_handler_royal_mail"
@@ -158,7 +155,6 @@ async def test_empty_handler_disabled_then_auto_enabled(
 ) -> None:
     """A handler with no startup parcels enables once one arrives via push."""
     state = register(hass)
-    state["by_uid"]["5"] = [DPD_OFD_EMAIL]
     entry = await _setup(hass)
     dpd = entity_registry.async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_handler_dpd"
@@ -168,7 +164,8 @@ async def test_empty_handler_disabled_then_auto_enabled(
         is er.RegistryEntryDisabler.INTEGRATION
     )
 
-    hass.bus.async_fire(EVENT_NEW_EMAIL, {"uid": 5})
+    state["inbox"] = [DPD_OFD_EMAIL]
+    hass.bus.async_fire(EVENT_NEW_EMAIL, {"uid": "5", "folder": "INBOX"})
     await hass.async_block_till_done()
 
     assert entity_registry.async_get(dpd).disabled_by is None

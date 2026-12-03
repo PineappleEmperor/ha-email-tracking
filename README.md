@@ -72,11 +72,12 @@ All entities belong to one **Email Parcel Tracking** service device.
 
 This integration holds no IMAP connection of its own:
 
-1. **On startup** it runs one scan — calling `email_imap.query_emails` for known
+1. **On startup** it runs one scan — calling `email_ha.query_emails` for known
    parcel senders within the lookback window — and merges the result with the
    parcels persisted from the previous run.
-2. **Live** it subscribes to the `email_imap_new_email` event; each new e-mail is
-   fetched in full, parsed, and merged, updating entities immediately (push).
+2. **Live** it subscribes to the `email_ha_new_email` event; each event fetches the
+   parcel e-mails that arrived since the day before the last scan, parses and merges
+   them, and updates entities immediately (push).
 3. E-mails about the same parcel are merged into one, whose status only ever
    advances (Ordered → Dispatched → Out for delivery → Delivered), with
    Exception overriding.
@@ -149,9 +150,12 @@ template:
   being parsed until the rules are updated.
 - **Depends entirely on Email HA.** If Email HA is not set up, the integration
   stays in a retry state and raises a repair issue.
-- **No catch-up for missed e-mails.** If Email HA's live connection drops or Home
-  Assistant is down when an e-mail arrives, that e-mail is only picked up by the
-  next startup scan or a manual rescan.
+- **One Email HA account.** With several accounts in Email HA, setup keeps
+  retrying and the integration's page shows Email HA's "Multiple email accounts
+  configured" error.
+- **Missed e-mails wait for the next event.** If Email HA is reloading or a fetch
+  fails when an e-mail arrives, that e-mail is picked up with the next new e-mail of
+  any kind, at the next startup scan, or by a manual rescan.
 - **Parsing is best-effort.** ETAs are extracted heuristically from e-mail text;
   a missing ETA is left blank rather than guessed.
 - **Delivered parcels are pruned** after the retention window, so long-past
@@ -160,13 +164,13 @@ template:
 ## Troubleshooting
 
 - **A parcel never appears.** Confirm Email HA sees the e-mail
-  (`email_imap.query_emails`) and that the sender/subject is in the supported
+  (`email_ha.query_emails`) and that the sender/subject is in the supported
   table. Enable debug logging (below) — a classified e-mail with no extractable
   id is logged at debug.
 - **"Email HA integration required" repair issue.** Email HA is not set up or its
   `query_emails` action is unavailable. Set up Email HA, then reload.
 - **Nothing updates after startup.** The live path relies on the
-  `email_imap_new_email` event; check Email HA is firing it. Use the **Rescan
+  `email_ha_new_email` event; check Email HA is firing it. Use the **Rescan
   inbox** button to force a fresh scan.
 - **A retailer or courier sensor is missing.** Per-handler sensors stay disabled
   until that handler has an active parcel; enable one by hand under the
