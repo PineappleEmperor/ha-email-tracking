@@ -2,6 +2,7 @@
   "domain": "email_parcel_tracking",
   "name": "Email Parcel Tracking",
   "after_dependencies": ["email_imap"],
+  "categories": ["productivity_information"],
   "codeowners": ["@PineappleEmperor"],
   "config_flow": true,
   "dependencies": [],

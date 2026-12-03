@@ -24,22 +24,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ParcelTrackingConfigEntry
-) -> bool:
+) -> None:
     """Set up Email Parcel Tracking from a config entry."""
     coordinator = ParcelTrackingCoordinator(hass, entry)
     await coordinator.async_prepare()
     entry.runtime_data = coordinator
     await coordinator.async_config_entry_first_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    return True
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: ParcelTrackingConfigEntry
-) -> bool:
+) -> None:
     """Unload a config entry."""
     # The coordinator, built with config_entry=entry, registers its own shutdown.
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
 
 
 async def async_remove_config_entry_device(

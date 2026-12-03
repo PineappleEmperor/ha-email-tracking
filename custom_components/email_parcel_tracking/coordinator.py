@@ -109,6 +109,7 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
                 self.hass,
                 DOMAIN,
                 _ISSUE_EMAIL_HA_MISSING,
+                config_entry_id=self.config_entry.entry_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=_ISSUE_EMAIL_HA_MISSING,

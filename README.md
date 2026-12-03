@@ -11,9 +11,11 @@ sensors, and a delivery calendar.
 > [!NOTE]
 > **AI assistance:** I'm a programmer; this project is built with AI (Claude, via Claude Code) for implementation, code review, and QA — under human direction, guided by my [`ha-integration`](https://github.com/PineappleEmperor/ha-skills) skill. Architecture and final review are mine; every change is human-reviewed before it merges.
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=PineappleEmperor&repository=ha-email-tracking&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PineappleEmperor&repository=ha-email-tracking&category=integration)
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=email_parcel_tracking)
+<!-- ha-marketplace:exclude-end -->
 
 ## Use cases
 
@@ -82,14 +84,18 @@ This integration holds no IMAP connection of its own:
 Parcel state is persisted via Home Assistant's storage, so tracked parcels
 survive a restart even though the startup scan only looks back a limited window.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
+Needs Home Assistant 2026.11 or newer.
+
 1. Install and configure [Email HA](https://github.com/PineappleEmperor/email-ha).
-2. In HACS, add this repository as a custom repository (category: Integration),
-   install **Email Parcel Tracking**, and restart Home Assistant.
+2. In the Marketplace, add this repository as a custom repository (category:
+   Integration), install **Email Parcel Tracking**, and restart Home Assistant.
 3. Go to **Settings → Devices & Services → Add Integration**, search for
    **Email Parcel Tracking**, and confirm. There are no setup parameters — it has
    no credentials of its own; Email HA owns the mailbox connection.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration parameters
 
@@ -175,13 +181,13 @@ logger:
 ## Removal
 
 Delete the integration entry from **Settings → Devices & Services**. Persisted
-parcel state is removed with the entry. Then remove the repository from HACS.
+parcel state is removed with the entry. Then remove the repository from the Marketplace.
 
 ## Development
 
 ```bash
 git config core.hooksPath .githooks   # once per clone: commit-msg + prek hooks
-pip install -r requirements.test.txt ruff==0.16.9 mypy==2.3.1 prek==0.5.4
+pip install -r requirements.test.txt ruff==0.17.3 mypy==2.4.0 prek==0.5.7
 ruff check . && ruff format --check .
 mypy --config-file mypy.ini custom_components/
 pytest tests/ -q

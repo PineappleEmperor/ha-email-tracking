@@ -3,7 +3,7 @@
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.email_parcel_tracking.const import (
     CONF_FOLDER,
@@ -22,6 +22,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Email Parcel Tracking"
+    assert result["result"].unique_id == DOMAIN
 
 
 async def test_single_instance_aborts(hass: HomeAssistant) -> None:

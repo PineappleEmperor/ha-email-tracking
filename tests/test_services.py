@@ -7,11 +7,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    MockModule,
-    mock_integration,
-)
+from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
 
 from custom_components.email_parcel_tracking.const import (
     DOMAIN,
@@ -88,6 +84,9 @@ async def test_repair_issue_raised_when_email_ha_missing(
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
     assert issue_registry.async_get_issue(DOMAIN, _ISSUE) is not None
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert issue_registry.async_get_issue(DOMAIN, _ISSUE) is None
 
 
 async def test_repair_issue_absent_when_email_ha_present(
