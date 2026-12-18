@@ -5,7 +5,6 @@ from typing import Any
 
 from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.email_parcel_tracking.const import (
@@ -32,7 +31,6 @@ class Mailbox:
     """What the query_emails stand-in holds, and the calls it answered."""
 
     emails: list[dict[str, Any]] = field(default_factory=list)
-    fail: bool = False
     calls: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -44,8 +42,6 @@ def register_email_service(
 
     async def _handler(call: ServiceCall) -> dict[str, Any]:
         mailbox.calls.append(dict(call.data))
-        if mailbox.fail:
-            raise HomeAssistantError("Gmail did not answer")
         if "message_id" in call.data:
             wanted = call.data["message_id"]
             ids = [wanted] if isinstance(wanted, str) else list(wanted)

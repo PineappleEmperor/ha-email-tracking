@@ -95,7 +95,9 @@ class GmailStandIn:
                 translation_domain="email_ha", translation_key="message_id_exclusive"
             )
         if self.fail:
-            raise HomeAssistantError("Gmail did not answer")
+            raise HomeAssistantError(
+                translation_domain="email_ha", translation_key="gmail_unreachable"
+            )
         if "message_id" in data:
             wanted = data["message_id"]
             ids = [wanted] if isinstance(wanted, str) else wanted
@@ -263,4 +265,4 @@ async def test_unreachable_gmail_retries_setup(hass: HomeAssistant) -> None:
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
     assert entry.reason is not None
-    assert "Gmail did not answer" in entry.reason
+    assert "Email HA could not search the mailbox" in entry.reason
