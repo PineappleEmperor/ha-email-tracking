@@ -5,24 +5,29 @@ import logging
 from typing import Any, cast, override
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import (
+    ConfigEntryError,
     ConfigEntryNotReady,
     HomeAssistantError,
     ServiceNotFound,
+    ServiceValidationError,
 )
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
-from .api import ParsedEmail, parse_email
+from .api import ParsedEmail, classify, parse_email, search_query
 from .const import (
-    CONF_FOLDER,
     CONF_KEEP_DELIVERED_DAYS,
     CONF_LOOKBACK_DAYS,
-    DEFAULT_FOLDER,
     DEFAULT_KEEP_DELIVERED_DAYS,
     DEFAULT_LOOKBACK_DAYS,
     DOMAIN,
@@ -39,15 +44,18 @@ from .models import Shipment
 
 _LOGGER = logging.getLogger(__name__)
 
-_MAX_RESULTS = 50
+# Email HA caps a page at 100; ten pages bound one scan to 1000 e-mails.
+_MAX_RESULTS = 100
+_MAX_PAGES = 10
 _ISSUE_EMAIL_HA_MISSING = "email_ha_missing"
+_ISSUE_SELECT_ACCOUNT = "select_account"
 
 type ParcelTrackingConfigEntry = ConfigEntry[ParcelTrackingCoordinator]
 
 
-# Push model: subscribes to ``email_ha_new_email`` and updates on each new
-# e-mail. ``_async_update_data`` runs the one-off startup inbox scan via the
-# ``email_ha.query_emails`` service.
+# Push model: each ``email_ha_new_email`` event names one message; a parcel
+# sender's message is fetched by its ID. ``_async_update_data`` runs the one-off
+# startup scan, a paged Gmail search through ``email_ha.query_emails``.
 class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
     """Aggregate parcel e-mails into a set of tracked shipments."""
 
@@ -66,12 +74,14 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
             hass, STORAGE_VERSION, STORAGE_KEY
         )
         self._shipments: dict[str, Shipment] = {}
-        self._last_scan: dict[str, datetime] = {}
+        # Messages an event named whose fetch failed; retried with the next one.
+        self._pending: list[str] = []
 
     @property
-    def folder(self) -> str:
-        """The IMAP folder to scan."""
-        return str(self.config_entry.options.get(CONF_FOLDER, DEFAULT_FOLDER))
+    def device_id(self) -> str | None:
+        """The device of the Email HA account to read, once one is chosen."""
+        device_id = self.config_entry.data.get(CONF_DEVICE_ID)
+        return device_id if isinstance(device_id, str) else None
 
     @property
     def lookback_days(self) -> int:
@@ -103,7 +113,7 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
 
     @override
     async def _async_update_data(self) -> dict[str, Shipment]:
-        """Perform the startup inbox scan for known parcel senders."""
+        """Perform the startup scan for known parcel senders."""
         if not self.hass.services.has_service(EMAIL_DOMAIN, SERVICE_QUERY_EMAILS):
             ir.async_create_issue(
                 self.hass,
@@ -118,38 +128,61 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
                 translation_domain=DOMAIN, translation_key="email_ha_unavailable"
             )
         ir.async_delete_issue(self.hass, DOMAIN, _ISSUE_EMAIL_HA_MISSING)
-        self._ingest(await self._scan(self.folder, self._lookback_start()))
+        if self.device_id is None:
+            # Migration could not tell which of several accounts was meant.
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                _ISSUE_SELECT_ACCOUNT,
+                config_entry_id=self.config_entry.entry_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=_ISSUE_SELECT_ACCOUNT,
+            )
+            raise ConfigEntryError(
+                translation_domain=DOMAIN, translation_key="account_not_selected"
+            )
+        ir.async_delete_issue(self.hass, DOMAIN, _ISSUE_SELECT_ACCOUNT)
+        self._ingest(await self._search(self._lookback_start()))
         self._prune()
         await self._persist()
         return dict(self._shipments)
 
     async def async_rescan(self) -> None:
-        """Re-scan the inbox on demand and push the result."""
-        self._ingest(await self._scan(self.folder, self._lookback_start()))
+        """Re-scan the mailbox on demand and push the result."""
+        self._ingest(await self._search(self._lookback_start()))
         self._prune()
         await self._persist()
         self.async_set_updated_data(dict(self._shipments))
 
     @callback
     def _handle_new_email(self, event: Event) -> None:
-        """React to a pushed new-email event from email-ha."""
-        self.hass.async_create_task(
-            self._ingest_recent(event.data.get("folder") or self.folder)
+        """Fetch a pushed e-mail from a parcel sender of our account."""
+        data = event.data
+        if self.device_id is None or data.get("device_id") != self.device_id:
+            return
+        message_id = data.get("message_id")
+        if not isinstance(message_id, str):
+            return
+        if classify(data.get("sender_email"), data.get("subject")) is None:
+            return
+        self.config_entry.async_create_task(
+            self.hass, self._ingest_message(message_id), "email_parcel_tracking_fetch"
         )
 
-    async def _ingest_recent(self, folder: str) -> None:
-        """Ingest the parcel e-mails that arrived since the folder's last scan."""
-        # Email HA announces only the newest e-mail, so one event can stand for
-        # several. SINCE compares whole days in the server's timezone, hence the
-        # day of overlap; ingesting an e-mail twice merges it into its parcel.
-        last_scan = self._last_scan.get(folder)
-        since = last_scan - timedelta(days=1) if last_scan else self._lookback_start()
+    async def _ingest_message(self, message_id: str) -> None:
+        """Fetch one announced e-mail, with any earlier ones that failed."""
+        wanted = [*self._pending, message_id]
         try:
-            emails = await self._scan(folder, since)
+            emails, _ = await self._query(
+                {"message_id": wanted, "include_full_body": True}
+            )
         except UpdateFailed as err:
-            # The next event's scan starts from the last good one and catches up.
-            _LOGGER.warning("Could not fetch new e-mails from %s: %s", folder, err)
+            # Kept for the next event, which retries them with its own message.
+            self._pending = wanted
+            _LOGGER.warning("Could not fetch a new e-mail: %s", err)
             return
+        self._pending = []
         if self._ingest(emails):
             self._prune()
             await self._persist()
@@ -159,49 +192,71 @@ class ParcelTrackingCoordinator(DataUpdateCoordinator[dict[str, Shipment]]):
         """Return the start of the configured lookback window."""
         return dt_util.now() - timedelta(days=self.lookback_days)
 
-    async def _scan(self, folder: str, since: datetime) -> list[dict[str, Any]]:
-        """Fetch the folder's e-mails from known senders since a day."""
-        started = dt_util.now()
-        emails = await self._query(
-            folder, f"SINCE {since.strftime('%d-%b-%Y')} {_or_from(KNOWN_SENDERS)}"
-        )
-        self._last_scan[folder] = started
+    async def _search(self, since: datetime) -> list[dict[str, Any]]:
+        """Fetch every e-mail from a known parcel sender since ``since``."""
+        query = search_query(KNOWN_SENDERS, since)
+        emails: list[dict[str, Any]] = []
+        token: str | None = None
+        for _ in range(_MAX_PAGES):
+            payload: dict[str, Any] = {
+                "query": query,
+                "max_results": _MAX_RESULTS,
+                "include_full_body": True,
+            }
+            if token is not None:
+                payload["page_token"] = token
+            page, token = await self._query(payload)
+            emails.extend(page)
+            if token is None:
+                break
+        else:
+            _LOGGER.warning(
+                "Stopped the scan after %s e-mails; shorten the lookback to cover"
+                " every parcel e-mail in it",
+                len(emails),
+            )
         return emails
 
-    async def _query(self, folder: str, criteria: str) -> list[dict[str, Any]]:
-        """Call ``email_ha.query_emails`` and return the e-mail list."""
-        payload: dict[str, Any] = {
-            "folder": folder,
-            "search_criteria": criteria,
-            "max_results": _MAX_RESULTS,
-            "include_full_body": True,
-        }
+    async def _query(
+        self, payload: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Call ``email_ha.query_emails``; return the e-mails and the next page."""
         try:
             response = await self.hass.services.async_call(
                 EMAIL_DOMAIN,
                 SERVICE_QUERY_EMAILS,
-                payload,
+                {"device_id": self.device_id, **payload},
                 blocking=True,
                 return_response=True,
             )
-        except (ServiceNotFound, HomeAssistantError) as err:
+        except ServiceValidationError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="query_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+        except (ServiceNotFound, HomeAssistantError) as err:
+            raise UpdateFailedUnreachable(
+                translation_domain=DOMAIN,
+                translation_key="query_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         if response is None:
-            return []
+            return [], None
         emails = response.get("emails")
         if not isinstance(emails, list):
             # A present-but-malformed response is an upstream contract change,
-            # not an empty inbox — don't silently treat it as "no parcels".
+            # not an empty mailbox — don't silently treat it as "no parcels".
             _LOGGER.warning(
                 "Unexpected query_emails response; no 'emails' list present"
             )
-            return []
+            return [], None
+        token = response.get("next_page_token")
         # query_emails returns an untyped JSON list of e-mail objects.
-        return cast("list[dict[str, Any]]", emails)
+        return (
+            cast("list[dict[str, Any]]", emails),
+            token if isinstance(token, str) and token else None,
+        )
 
     def _ingest(self, emails: list[dict[str, Any]]) -> bool:
         """Parse and link e-mails into the shipment set; return if changed."""
@@ -252,12 +307,3 @@ def _by_email_date(item: ParsedEmail) -> datetime:
     """Sort key: the e-mail date, always set on ``shipment.updated``."""
     assert item.shipment.updated is not None
     return item.shipment.updated
-
-
-def _or_from(addresses: tuple[str, ...]) -> str:
-    """Build a nested IMAP ``OR FROM`` expression across all addresses."""
-    criteria = [f'FROM "{addr}"' for addr in addresses]
-    expression = criteria[0]
-    for term in criteria[1:]:
-        expression = f"OR {term} {expression}"
-    return expression

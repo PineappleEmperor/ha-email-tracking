@@ -10,7 +10,7 @@ from .helpers import RM_OUT_FOR_DELIVERY, setup_entry
 
 # Amazon dispatch e-mail carrying both an order number and a tracking number.
 _AMAZON_DISPATCH_WITH_TRACKING = {
-    "uid": "9",
+    "message_id": "amazon-9",
     "sender_email": "shipment-tracking@amazon.co.uk",
     "subject": "Dispatched: Your order",
     "date": "2026-07-04T09:00:00+01:00",

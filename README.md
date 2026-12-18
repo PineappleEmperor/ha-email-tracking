@@ -70,14 +70,16 @@ All entities belong to one **Email Parcel Tracking** service device.
 
 ## How the data updates
 
-This integration holds no IMAP connection of its own:
+This integration holds no mailbox connection of its own. It reads one Email HA
+account:
 
-1. **On startup** it runs one scan — calling `email_ha.query_emails` for known
-   parcel senders within the lookback window — and merges the result with the
-   parcels persisted from the previous run.
-2. **Live** it subscribes to the `email_ha_new_email` event; each event fetches the
-   parcel e-mails that arrived since the day before the last scan, parses and merges
-   them, and updates entities immediately (push).
+1. **On startup** it runs one scan: a Gmail search through `email_ha.query_emails`
+   for mail from known parcel senders within the lookback window, page by page.
+   It merges the result with the parcels saved from the previous run.
+2. **Live** it listens for the `email_ha_new_email` event. When an event names a
+   known parcel sender on its account, it fetches that one message by its ID,
+   parses it and updates the entities straight away (push). Other mail is never
+   fetched.
 3. E-mails about the same parcel are merged into one, whose status only ever
    advances (Ordered → Dispatched → Out for delivery → Delivered), with
    Exception overriding.
@@ -88,25 +90,31 @@ survive a restart even though the startup scan only looks back a limited window.
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
-Needs Home Assistant 2026.11 or newer.
+Needs Home Assistant 2026.12 or newer and Email HA 2.0 or newer.
 
 1. Install and configure [Email HA](https://github.com/PineappleEmperor/email-ha).
 2. In the Marketplace, add this repository as a custom repository (category:
    Integration), install **Email Parcel Tracking**, and restart Home Assistant.
-3. Go to **Settings → Devices & Services → Add Integration**, search for
-   **Email Parcel Tracking**, and confirm. There are no setup parameters — it has
-   no credentials of its own; Email HA owns the mailbox connection.
+3. Go to **Settings → Devices & Services → Add Integration** and search for
+   **Email Parcel Tracking**.
 <!-- ha-marketplace:exclude-end -->
+
+## Installation parameters
+
+| Parameter | Meaning |
+|-----------|---------|
+| Email account | The Email HA account whose mail is scanned for parcels. With one account it is chosen for you. |
+
+To switch accounts later, open **Settings → Devices & Services → Email Parcel
+Tracking** and choose **Reconfigure**.
 
 ## Configuration parameters
 
 Set via **Settings → Devices & Services → Email Parcel Tracking → Configure**.
-Saving reloads the integration, so a changed folder or lookback takes effect at
-once.
+Saving reloads the integration, so a changed lookback takes effect at once.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| Mail folder to scan | `INBOX` | The Email HA mail folder searched for parcel e-mails |
 | Startup scan lookback (days) | `30` | How far back the scan at startup reaches |
 | Keep delivered parcels (days) | `3` | Retention before delivered/exception parcels are pruned |
 
@@ -150,12 +158,17 @@ template:
   being parsed until the rules are updated.
 - **Depends entirely on Email HA.** If Email HA is not set up, the integration
   stays in a retry state and raises a repair issue.
-- **One Email HA account.** With several accounts in Email HA, setup keeps
-  retrying and the integration's page shows Email HA's "Multiple email accounts
-  configured" error.
-- **Missed e-mails wait for the next event.** If Email HA is reloading or a fetch
-  fails when an e-mail arrives, that e-mail is picked up with the next new e-mail of
-  any kind, at the next startup scan, or by a manual rescan.
+- **One Email HA account.** The integration reads the account picked at setup.
+  Only one Email Parcel Tracking entry can exist.
+- **Only the watched label is live.** Email HA announces mail added to the one
+  label its account watches. Parcel mail filed straight into another label is
+  found by the next startup scan or a manual rescan, which search all mail
+  except spam and trash.
+- **A failed fetch waits for the next parcel e-mail.** If Gmail does not answer
+  when a parcel e-mail arrives, it is fetched again with the next parcel e-mail,
+  at the next startup scan, or by a manual rescan.
+- **The startup scan stops at 1,000 e-mails.** A lookback window holding more
+  parcel e-mail than that logs a warning; shorten the lookback.
 - **Parsing is best-effort.** ETAs are extracted heuristically from e-mail text;
   a missing ETA is left blank rather than guessed.
 - **Delivered parcels are pruned** after the retention window, so long-past
@@ -169,6 +182,10 @@ template:
   id is logged at debug.
 - **"Email HA integration required" repair issue.** Email HA is not set up or its
   `query_emails` action is unavailable. Set up Email HA, then reload.
+- **"Choose the email account to scan" repair issue.** After updating from a
+  version before Email HA 2.0 with several Email HA accounts, the integration
+  can't tell which one to read. Choose **Reconfigure** on the integration and
+  pick the account.
 - **Nothing updates after startup.** The live path relies on the
   `email_ha_new_email` event; check Email HA is firing it. Use the **Rescan
   inbox** button to force a fresh scan.

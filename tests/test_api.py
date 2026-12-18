@@ -386,3 +386,12 @@ def test_shipment_roundtrip_includes_uid_and_dual_ids() -> None:
         updated=datetime(2026, 7, 4, tzinfo=UTC),
     )
     assert Shipment.from_dict(s.to_dict()) == s
+
+
+def test_search_query_ors_senders_after_a_time() -> None:
+    """The Gmail search ORs the senders in braces and starts at Unix seconds."""
+    since = datetime(2026, 11, 18, 12, 0, 30, tzinfo=UTC)
+    assert (
+        api.search_query(("a@x.com", "b@y.com"), since)
+        == "{from:a@x.com from:b@y.com} after:1795003230"
+    )

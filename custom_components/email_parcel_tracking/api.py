@@ -4,7 +4,7 @@ Kept dependency-free (stdlib + local models) so the parsing logic is
 unit-testable without a running Home Assistant instance.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parseaddr
@@ -112,6 +112,13 @@ def classify(sender: str | None, subject: str | None) -> tuple[str, str] | None:
     return None
 
 
+def search_query(senders: Iterable[str], since: datetime) -> str:
+    """Build the Gmail search for e-mail from any of ``senders`` after ``since``."""
+    # Gmail reads ``{a b}`` as a OR b, and ``after:`` takes Unix seconds.
+    terms = " ".join(f"from:{sender}" for sender in senders)
+    return f"{{{terms}}} after:{int(since.timestamp())}"
+
+
 def parse_eta(text: str, ref: date, status: str | None) -> date | None:
     """Best-effort delivery date from e-mail text, relative to its send date."""
     if status == STATUS_OUT_FOR_DELIVERY:
@@ -212,7 +219,7 @@ def _bodies(email: Mapping[str, Any]) -> tuple[str, str]:
     """Return the e-mail's readable text and its raw HTML, either may be empty."""
     text = email.get("body_text") or ""
     html = email.get("body_html") or ""
-    # Email HA 1.2.6 returns a single-part HTML e-mail's markup as body_text.
+    # Markup in body_text, as Email HA 1.x gave for a single-part HTML e-mail.
     if not html and _HTML_START_RE.match(text):
         text, html = "", text
     if not text and html:

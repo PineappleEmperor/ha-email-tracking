@@ -2,75 +2,48 @@
 
 from typing import Any
 
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.email_parcel_tracking.const import (
-    DOMAIN,
-    EMAIL_DOMAIN,
-    EVENT_NEW_EMAIL,
-    SERVICE_QUERY_EMAILS,
-)
+from custom_components.email_parcel_tracking.const import DOMAIN, EVENT_NEW_EMAIL
 from custom_components.email_parcel_tracking.services import SERVICE_RESCAN
 
-from .helpers import RM_OUT_FOR_DELIVERY, setup_entry
+from .helpers import (
+    RM_OUT_FOR_DELIVERY,
+    new_email_event,
+    register_email_service,
+    setup_entry,
+)
 
 TUBBY_CONFIRM = {
-    "uid": 1,
+    "message_id": "tubby-1",
     "sender_email": "info@tubbytoms.com",
     "subject": "Order #12345 received",
     "body_text": "thanks",
-    "date": "2026-07-01T09:00:00+01:00",
+    "date": "2026-07-01T08:00:00+00:00",
 }
 RM_DISPATCH_LINKED = {
-    "uid": 2,
+    "message_id": "rm-1",
     "sender_email": "no-reply@royalmail.com",
     "subject": "Your Royal Mail parcel from Tubby Toms Ltd. is on its way",
     "body_text": "Tracking AB123456789GB. Arriving tomorrow.",
-    "date": "2026-07-03T09:00:00+01:00",
+    "date": "2026-07-03T08:00:00+00:00",
 }
 DPD_OFD_EMAIL = {
-    "uid": 5,
+    "message_id": "dpd-1",
     "sender_email": "yourdelivery@dpd.co.uk",
     "subject": "Your parcel will be delivered today between 10am and 12pm",
     "body_text": "Tracking 1234 5678 901 234",
-    "date": "2026-07-04T08:00:00+01:00",
+    "date": "2026-07-04T07:00:00+00:00",
 }
-
-
-def register(hass: HomeAssistant) -> dict[str, Any]:
-    """Register a query_emails stand-in returning what the inbox holds."""
-    state: dict[str, Any] = {"inbox": []}
-
-    async def _handler(call: ServiceCall) -> dict[str, Any]:
-        return {"emails": state["inbox"]}
-
-    hass.services.async_register(
-        EMAIL_DOMAIN,
-        SERVICE_QUERY_EMAILS,
-        _handler,
-        supports_response=SupportsResponse.ONLY,
-    )
-    return state
-
-
-async def _setup(
-    hass: HomeAssistant, options: dict[str, Any] | None = None
-) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options=options or {})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def _rm_out_for_delivery_today() -> dict[str, Any]:
     """Build a Royal Mail out-for-delivery e-mail dated "now" (any test day)."""
     now = dt_util.now()
     return {
-        "uid": 2,
+        "message_id": "rm-today",
         "sender_email": "no-reply@royalmail.com",
         "subject": "Your parcel is due to be delivered today",
         "body_text": "Tracking AB123456789GB",
@@ -124,9 +97,7 @@ async def test_handler_sensor_next_eta_and_grouping(
     hass: HomeAssistant, entity_registry: er.EntityRegistry
 ) -> None:
     """A Tubby Toms confirmation + Royal Mail dispatch link under Royal Mail."""
-    state = register(hass)
-    state["inbox"] = [TUBBY_CONFIRM, RM_DISPATCH_LINKED]
-    entry = await _setup(hass)
+    entry = await setup_entry(hass, [TUBBY_CONFIRM, RM_DISPATCH_LINKED])
     rm = entity_registry.async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_handler_royal_mail"
     )
@@ -154,8 +125,7 @@ async def test_empty_handler_disabled_then_auto_enabled(
     hass: HomeAssistant, entity_registry: er.EntityRegistry
 ) -> None:
     """A handler with no startup parcels enables once one arrives via push."""
-    state = register(hass)
-    entry = await _setup(hass)
+    entry = await setup_entry(hass)
     dpd = entity_registry.async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_handler_dpd"
     )
@@ -164,8 +134,8 @@ async def test_empty_handler_disabled_then_auto_enabled(
         is er.RegistryEntryDisabler.INTEGRATION
     )
 
-    state["inbox"] = [DPD_OFD_EMAIL]
-    hass.bus.async_fire(EVENT_NEW_EMAIL, {"uid": "5", "folder": "INBOX"})
+    register_email_service(hass, [DPD_OFD_EMAIL])
+    hass.bus.async_fire(EVENT_NEW_EMAIL, new_email_event(DPD_OFD_EMAIL))
     await hass.async_block_till_done()
 
     assert entity_registry.async_get(dpd).disabled_by is None

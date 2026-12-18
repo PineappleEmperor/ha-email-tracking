@@ -41,9 +41,7 @@ rules:
   parallel-updates: done
   test-coverage: done
   integration-owner: done
-  docs-installation-parameters:
-    status: exempt
-    comment: Setup is a single confirmation step with no parameters.
+  docs-installation-parameters: done
   docs-configuration-parameters: done
   # --- Gold ---
   entity-translations: done
@@ -58,9 +56,7 @@ rules:
   diagnostics: done
   exception-translations: done
   icon-translations: done
-  reconfiguration-flow:
-    status: exempt
-    comment: Entry carries no data; all settings live in the options flow.
+  reconfiguration-flow: done
   dynamic-devices:
     status: exempt
     comment: One static service device; never added or removed at runtime.
