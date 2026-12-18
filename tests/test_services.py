@@ -16,6 +16,8 @@ from custom_components.email_parcel_tracking.const import (
 )
 from custom_components.email_parcel_tracking.services import SERVICE_RESCAN
 
+from .helpers import make_entry
+
 _ISSUE = "email_ha_missing"
 
 
@@ -47,7 +49,7 @@ def _register(hass: HomeAssistant) -> dict[str, Any]:
 
 
 async def _setup(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry = make_entry()
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -77,7 +79,7 @@ async def test_repair_issue_raised_when_email_ha_missing(
     hass: HomeAssistant, issue_registry: ir.IssueRegistry
 ) -> None:
     """Setup without email-ha retries and raises a repair issue."""
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry = make_entry()
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

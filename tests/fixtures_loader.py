@@ -17,5 +17,5 @@ def load_flow(name: str) -> list[dict]:
     for item in raw:
         days_ago = item.pop("days_ago", 0)
         when = now - timedelta(days=days_ago)
-        out.append({**item, "date": when.strftime("%a, %d %b %Y %H:%M:%S %z")})
+        out.append({**item, "date": when.isoformat()})
     return out

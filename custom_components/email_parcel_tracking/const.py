@@ -6,16 +6,15 @@ from typing import Final
 DOMAIN: Final = "email_parcel_tracking"
 
 # The integration we source e-mails from (email-ha).
-EMAIL_DOMAIN: Final = "email_imap"
-EVENT_NEW_EMAIL: Final = "email_imap_new_email"
+EMAIL_DOMAIN: Final = "email_ha"
+EVENT_NEW_EMAIL: Final = "email_ha_new_email"
 SERVICE_QUERY_EMAILS: Final = "query_emails"
 
-# Config / options keys
-CONF_FOLDER: Final = "folder"
+# Options keys. The entry's data holds homeassistant.const.CONF_DEVICE_ID, the
+# device of the Email HA account it reads.
 CONF_LOOKBACK_DAYS: Final = "lookback_days"
 CONF_KEEP_DELIVERED_DAYS: Final = "keep_delivered_days"
 
-DEFAULT_FOLDER: Final = "INBOX"
 DEFAULT_LOOKBACK_DAYS: Final = 30
 DEFAULT_KEEP_DELIVERED_DAYS: Final = 3
 
@@ -156,5 +155,5 @@ HANDLER_SLUGS: Final = {label: _slug(label) for label in HANDLER_LABELS}
 LINK_ETA_WINDOW: Final = timedelta(days=3)
 LINK_ORDER_WINDOW: Final = timedelta(days=14)
 
-# IMAP OR-search across every known parcel sender, for the startup scan.
+# Every known parcel sender, OR-ed into the Gmail search of the startup scan.
 KNOWN_SENDERS: Final = tuple(SENDER_RULES)

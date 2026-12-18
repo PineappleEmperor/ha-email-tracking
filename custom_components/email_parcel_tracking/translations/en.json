@@ -1,11 +1,27 @@
 {
   "config": {
     "abort": {
-      "already_configured": "Email Parcel Tracking is already set up."
+      "already_configured": "Email Parcel Tracking is already set up.",
+      "no_email_accounts": "No Email HA account is set up. Set up Email HA first, then add Email Parcel Tracking."
     },
     "step": {
+      "reconfigure": {
+        "data": {
+          "device_id": "Email account"
+        },
+        "data_description": {
+          "device_id": "The Email HA account whose e-mail is scanned for parcels."
+        },
+        "title": "Change the email account"
+      },
       "user": {
-        "description": "Track parcels by scanning your e-mail through the Email HA integration. Set up Email HA first, then confirm below.",
+        "data": {
+          "device_id": "Email account"
+        },
+        "data_description": {
+          "device_id": "The Email HA account whose e-mail is scanned for parcels."
+        },
+        "description": "Track parcels by scanning your e-mail through the Email HA integration.",
         "title": "Email Parcel Tracking"
       }
     }
@@ -58,6 +74,9 @@
     }
   },
   "exceptions": {
+    "account_not_selected": {
+      "message": "No Email HA account is chosen. Reconfigure Email Parcel Tracking to pick one."
+    },
     "email_ha_unavailable": {
       "message": "The Email HA query_emails action is unavailable. Set up Email HA first."
     },
@@ -73,20 +92,22 @@
   },
   "issues": {
     "email_ha_missing": {
-      "description": "Email Parcel Tracking scans e-mail through the Email HA integration (email_imap), which is not currently available. Install and set up Email HA, then reload Email Parcel Tracking.",
+      "description": "Email Parcel Tracking scans e-mail through the Email HA integration (email_ha), which is not currently available. Install and set up Email HA, then reload Email Parcel Tracking.",
       "title": "Email HA integration required"
+    },
+    "select_account": {
+      "description": "Email HA has more than one account, so Email Parcel Tracking cannot tell which one to scan. Open Email Parcel Tracking in Settings > Devices & services and choose Reconfigure to pick the account.",
+      "title": "Choose the email account to scan"
     }
   },
   "options": {
     "step": {
       "init": {
         "data": {
-          "folder": "Mail folder to scan",
           "keep_delivered_days": "Keep delivered parcels (days)",
           "lookback_days": "Startup scan lookback (days)"
         },
         "data_description": {
-          "folder": "The Email HA mail folder searched for parcel e-mails.",
           "keep_delivered_days": "How long a delivered parcel stays tracked before it is removed.",
           "lookback_days": "How many days back the scan at startup searches."
         }
